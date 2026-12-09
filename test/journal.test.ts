@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildJournalPrompt, derivedJournalMinute, journalMinute, parseJournalReply, personaDir, styleOf } from '../lib/journal.ts';
+import { buildJournalPrompt, derivedJournalMinute, isDraft, journalMinute, parseJournalReply, personaDir, styleOf } from '../lib/journal.ts';
 import { defaultConfig, normalizeConfig, type JournalConfig } from '../lib/types.ts';
 
 function journalConfig(overrides: Partial<JournalConfig> = {}): JournalConfig {
@@ -66,6 +66,36 @@ test('日记提示：只带当天事实、天气、穿搭和文风，不带聊�
   assert.match(prompt.user, /天气：晴/);
   assert.match(prompt.user, /穿搭：米白针织/);
   assert.match(prompt.user, /整理房间（完成）/);
+});
+
+test('日记提示：没记完的日程不算发生过，示例里的具体事件不许照抄', () => {
+  const prompt = buildJournalPrompt({
+    date: '2026-11-22',
+    language: 'zh-CN',
+    personaName: '小满',
+    style: { name: '自然记录', prompt: '具体、平静。' },
+    customSample: '11月22日，晴。趴窗台看了一会儿天，中午煮了碗面，多放了一点醋。',
+    facts: { items: 2, done: 0, skipped: 1 },
+    plan: {
+      date: '2026-11-22', tone: '安静', note: '', source: 'auto', edited: false, weatherAdjusted: [], items: [
+        { id: 'i1', start: '09:00', end: '10:00', title: '整理房间', kind: 'chore', status: 'planned' },
+        { id: 'i2', start: '14:00', end: '15:00', title: '看剧', kind: 'hobby', status: 'skipped' },
+      ],
+    } as any,
+  });
+  assert.match(prompt.system, /只写当天真实发生过的事/);
+  assert.match(prompt.system, /示例里的任何具体事件都不许写进日记/);
+  assert.match(prompt.user, /未标记（不确定做没做过）/);
+  assert.match(prompt.user, /跳过（没做）/);
+  assert.match(prompt.user, /只有标「完成」的才算真做过/);
+  assert.match(prompt.user, /完全没有素材就别编/);
+});
+
+test('草稿：新写的才算草稿，没有这个字段的老日记一律算正式', () => {
+  assert.equal(isDraft({ draft: true }), true);
+  assert.equal(isDraft({ draft: false }), false);
+  assert.equal(isDraft({}), false, '0.8.3 及更早的日记没有 draft 字段');
+  assert.equal(isDraft(null), false);
 });
 
 test('解析模型返回：JSON、围栏、纯文本和失败都能处理', () => {

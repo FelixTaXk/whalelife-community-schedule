@@ -293,11 +293,15 @@ export function registerWeb(ctx: Context, service: ScheduleService, weather: Wea
         sendJson(res, 200, { ok: true, entry });
         return;
       }
+      if (action === 'confirm') {
+        sendJson(res, 200, { ok: true, entry: await journal.confirm(date, personaId) });
+        return;
+      }
       if (action === 'delete') {
         sendJson(res, 200, { ok: true, deleted: await journal.remove(date, personaId) });
         return;
       }
-      throw Error('动作只能是 read / list / generate / edit / delete');
+      throw Error('动作只能是 read / list / generate / confirm / edit / delete');
     } catch (error) {
       sendJson(res, 400, { ok: false, error: errorText(error) });
     }

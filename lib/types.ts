@@ -156,6 +156,8 @@ export type JournalEntry = {
   styleName: string;
   model: string;
   source: 'auto' | 'manual' | 'edited';
+  /** 还没被本人确认的草稿：不进人格上下文，也不能用 schedule_diary 读到。缺省视为正式。 */
+  draft?: boolean;
   createdAt: string;
   facts: {
     items: number;

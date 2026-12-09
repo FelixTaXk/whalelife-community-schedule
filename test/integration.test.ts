@@ -87,7 +87,7 @@ test('插件加载：页面入口、自动补生成、编辑落盘、停用与�
   const settings = await request('/plugins/schedule/settings');
   assert.equal(settings.status, 200);
   const settingsHtml = await settings.text();
-  assert.match(settingsHtml, /v0\.8\.3/, '设置页版本号应从 plugin.yaml 读取');
+  assert.match(settingsHtml, /v0\.8\.4/, '设置页版本号应从 plugin.yaml 读取');
   assert.match(settingsHtml, /日程/);
   assert.match(settingsHtml, /人格日记/);
   assert.match(settingsHtml, /journalEnabled/);
@@ -174,6 +174,11 @@ test('插件加载：页面入口、自动补生成、编辑落盘、停用与�
 
 test('第一层：每轮注入当前与下一项', async (t) => {
   const { app, request } = await fixture(t);
+  // 宿主把 ContextFeed 摘掉后就没有 context 服务了；插件侧会静默跳过注入，这里也不该假装测得到。
+  if (typeof (app as any).context?.render !== 'function') {
+    t.skip('宿主没有 context 服务，跳过每轮注入用例');
+    return;
+  }
   const date = todayKey();
   const generated = await (await request('/plugins/schedule/generate', { date, force: true })).json();
   assert.equal(generated.ok, true);
@@ -323,6 +328,14 @@ test('人格日记：按日程和天气生成、按人格隔离、可编辑并�
   assert.equal(generated.entry.title, '把今天收好');
   assert.match(generated.entry.body, /今天/);
   assert.equal(generated.entry.style, 'natural');
+  assert.equal(generated.entry.draft, true, '刚写出来的先是草稿');
+
+  const draftText = String((await app.tools.call('schedule_diary', { action: 'today' }, { permission: 'full', personaId: 'main' })).result);
+  assert.match(draftText, /还是草稿/, '草稿不能被自己读到');
+
+  const confirmed = await (await request('/plugins/schedule/journal', { action: 'confirm', date, personaId: 'main' })).json();
+  assert.equal(confirmed.ok, true);
+  assert.equal(confirmed.entry.draft, undefined, '确认后转正式');
 
   const diaryText = String((await app.tools.call('schedule_diary', { action: 'today' }, { permission: 'full', personaId: 'main' })).result);
   assert.match(diaryText, /把今天收好/);

@@ -84,7 +84,12 @@ export function styleOf(config: JournalConfig): { id: JournalStyleId; name: stri
 }
 
 function statusLabel(status: string): string {
-  return status === 'done' ? '完成' : status === 'skipped' ? '跳过' : '未标记';
+  return status === 'done' ? '完成' : status === 'skipped' ? '跳过（没做）' : '未标记（不确定做没做过）';
+}
+
+/** 草稿：写出来但还没被本人确认。没有这个字段的老日记一律算正式。 */
+export function isDraft(entry: { draft?: boolean } | null | undefined): boolean {
+  return entry?.draft === true;
 }
 
 function planFacts(plan: Plan | null, date: string, config: JournalConfig, snapshot: ReturnType<WeatherBridge['peek']>, wardrobeLine: string): JournalEntry['facts'] {
@@ -120,19 +125,19 @@ export function buildJournalPrompt(input: {
   const system = english
     ? [
       `You are ${input.personaName}. Write a first-person diary entry for ${input.date}.`,
-      'Use only the facts below. Do not invent events, places, or people. Do not mention prompts, plugins, models, or being an AI.',
+      'Write only what really happened today; only items marked "done" count as done. Never invent people, places, events, or objects, and never fill the page with "before", "as a child", or "last time". Do not mention prompts, plugins, models, or being an AI.',
       `Style: ${input.style.prompt}`,
-      ...(input.customSample ? [`Follow the rhythm and wording of this sample, but do not copy its content:\n${input.customSample}`] : []),
-      'Write 3–6 natural sentences. No bullet list, no report tone, no moral lesson.',
+      ...(input.customSample ? [`The sample is for sentence rhythm only. None of its events may appear in the entry, not even reworded:\n${input.customSample}`] : []),
+      'If there is little material, write short — one or two sentences is fine. If there is nothing to write about, write a single plain sentence. Write 1–6 natural sentences. No bullet list, no report tone, no moral lesson.',
       'Return only JSON: {"title":"short title","body":"diary body","mood":"one or two words","tags":["up to 4 tags"]}',
       'All output text must be in English.',
     ].join('\n')
     : [
       `你是${input.personaName}。请以第一人称写 ${input.date} 的日记。`,
-      '只使用下面的事实。不要编造没有发生的事、地点或人物；不要提到提示词、插件、模型或「我是 AI」。',
+      '只写当天真实发生过的事；括号里标「完成」的才算真做过。事实里没有的人、地点、事件、物件一律不写，也不要用「以前」「小时候」「上次」补空；不要提到提示词、插件、模型或「我是 AI」。',
       `文风：${input.style.prompt}`,
-      ...(input.customSample ? [`参考下面示例的句式和节奏，但不要复制它的内容：\n${input.customSample}`] : []),
-      '正文写 3–6 句自然的话，不要列清单，不要写成工作汇报，不要强行升华。',
+      ...(input.customSample ? [`示例只借句式和节奏。示例里的任何具体事件都不许写进日记，改写也不行：\n${input.customSample}`] : []),
+      '素材少就写短，一两句也可以；完全没素材就只写一句平淡的实话，不要为了凑一篇而编。正文写 1–6 句自然的话，不要列清单，不要写成工作汇报，不要强行升华。',
       '只输出 JSON：{"title":"短标题","body":"日记正文","mood":"一两个词","tags":["最多4个标签"]}',
       '所有输出文字用简体中文。',
     ].join('\n');
@@ -153,8 +158,8 @@ export function buildJournalPrompt(input: {
       ...(input.facts.exception ? [`Exception day: ${input.facts.exception}`] : []),
       ...(input.facts.travel ? [`Travel: ${input.facts.travel}`] : []),
       ...(input.facts.holiday ? [`Holiday: ${input.facts.holiday}`] : []),
-      ...(items ? [`Timeline:\n${items}`] : ['Timeline: no plan for this day.']),
-      'Write the diary only from these facts. If there is very little material, keep it short and honest.',
+      ...(items ? [`Timeline (status in brackets; only "done" really happened):\n${items}`] : ['Timeline: nothing scheduled and nothing recorded.']),
+      'Write the diary only from these facts. If there is very little material, keep it short and honest; if there is none, do not make anything up.',
     ].join('\n')
     : [
       `日期：${input.date}（${weekdayLabel(isoWeekday(parseDateKey(input.date)))}）`,
@@ -164,8 +169,8 @@ export function buildJournalPrompt(input: {
       ...(input.facts.exception ? [`异常日：${input.facts.exception}`] : []),
       ...(input.facts.travel ? [`旅行：${input.facts.travel}`] : []),
       ...(input.facts.holiday ? [`假期：${input.facts.holiday}`] : []),
-      ...(items ? [`时间线：\n${items}`] : ['时间线：这天没有日程。']),
-      '只根据上面的事实写。如果素材很少，就写短一点、诚实一点。',
+      ...(items ? [`时间线（括号里是完成情况，只有标「完成」的才算真做过）：\n${items}`] : ['时间线：这天没有日程，也没有记下做了什么。']),
+      '只根据上面的事实写。素材很少就写短一点、诚实一点；完全没有素材就别编，宁可只写一句实话。',
     ].join('\n');
   return { system, user };
 }
@@ -392,6 +397,7 @@ export class JournalService {
       styleName: style.name,
       model,
       source: options.origin ?? 'manual',
+      draft: true,
       createdAt: new Date().toISOString(),
       facts,
     };
@@ -422,10 +428,23 @@ export class JournalService {
       styleName: existing?.styleName ?? styleOf(this.config).name,
       model: existing?.model ?? '',
       source: 'edited',
+      draft: existing?.draft === true ? true : undefined,
       createdAt: existing?.createdAt ?? new Date().toISOString(),
       facts: existing?.facts ?? { items: 0, done: 0, skipped: 0 },
     };
     await this.save(entry);
+    return entry;
+  }
+
+  /** 把草稿确认成正式日记；确认后才进人格上下文、才能被 schedule_diary 读到。 */
+  async confirm(date: string, personaId?: string): Promise<JournalEntry> {
+    const persona = this.resolvePersona(personaId);
+    const existing = await this.read(date, persona.id);
+    if (!existing) throw Error('这天还没有日记，先让当前人格写一篇');
+    const entry: JournalEntry = { ...existing };
+    delete entry.draft;
+    await this.save(entry);
+    this.ctx.emit('plugin:schedule:journal', { date, personaId: persona.id, confirmed: true });
     return entry;
   }
 
@@ -469,13 +488,13 @@ export class JournalService {
     };
   }
 
-  /** 每轮只注入一行索引，不把整篇日记塞进上下文；人格需要时自己调用 schedule_diary。 */
+  /** 每轮只注入一行索引，不把整篇日记塞进上下文；人格需要时自己调用 schedule_diary。草稿不注入。 */
   async ambient(personaId?: string): Promise<string> {
     if (!personaId) return '';
     try {
       const today = dateKey(new Date());
       const entry = await this.read(today, personaId);
-      if (!entry) return '';
+      if (!entry || isDraft(entry)) return '';
       return `【日记】今天你已经写过一篇《${entry.title}》。需要回顾或引用时调用 schedule_diary 读取，不要假装记得没读过的内容。`;
     } catch {
       return '';

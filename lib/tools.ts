@@ -4,7 +4,7 @@ import type { Context } from '../../../core/context.ts';
 import type { ScheduleService } from './service.ts';
 import { EXCEPTION_LABELS } from './exceptions.ts';
 import type { WeatherBridge } from './weather-bridge.ts';
-import { journalSummary, type JournalService } from './journal.ts';
+import { isDraft, journalSummary, type JournalService } from './journal.ts';
 import { briefRange, formatEditResult, formatNow, formatPlan, nowInfo } from './format.ts';
 import { addDays, dateKey, isValidDateKey } from './time.ts';
 
@@ -234,16 +234,17 @@ export function registerTools(ctx: Context, service: ScheduleService, weather: W
           const date = action === 'today' ? dateKey(new Date()) : pickDate(args?.date);
           const entry = await journal.read(date, personaId);
           if (!entry) return `${date} 还没有日记。可以在「日程」页让当前人格补写一篇。`;
+          if (isDraft(entry)) return `${date} 的日记还是草稿，本人还没确认，现在不能引用；别把它当成自己写过的东西。`;
           return `这是你在 ${date} 写的日记。\n\n${journalSummary(entry)}`;
         }
         if (action === 'search') {
-          const entries = await journal.search(String(args?.query ?? ''), personaId, limit);
+          const entries = (await journal.search(String(args?.query ?? ''), personaId, limit)).filter((entry) => !isDraft(entry));
           if (!entries.length) return '没有找到包含这个关键词的日记。';
           return entries.map((entry) => `${entry.date}《${entry.title}》\n${entry.body.replace(/\s+/g, ' ').slice(0, 80)}${entry.body.length > 80 ? '…' : ''}`).join('\n\n');
         }
         if (action === 'list') {
           const today = dateKey(new Date());
-          const entries = await journal.listRange(addDays(today, -29), 30, personaId);
+          const entries = (await journal.listRange(addDays(today, -29), 30, personaId)).filter((entry) => !isDraft(entry));
           if (!entries.length) return '最近 30 天还没有日记。';
           return entries.slice(-limit).reverse().map((entry) => `${entry.date}《${entry.title}》${entry.mood ? ` · ${entry.mood}` : ''}`).join('\n');
         }

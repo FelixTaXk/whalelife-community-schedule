@@ -153,7 +153,7 @@ ${status.lastError ? `<div class="alert bad"><b>上次生成出错</b><br>${esca
     <textarea name="fixedText" spellcheck="false" placeholder="买日用品 | 1,3,5 | 17:20 | 20 | 超市&#10;和朋友吃饭 | 6 | 15:00 | 90 | 餐厅&#10;值夜班 | 双周 5 @2026-11-16 | 21:00 | 120 | 公司">${escapeHtml(fixedText)}</textarea>
   </label>
   <p class="hint">星期写 1–7（周一 = 1），或 每天 / 工作日 / 周末。第二列还能加重复规则：<b>双周 1,3,5 @2026-11-16</b>（以该日期所在周为基准隔周）、<b>每月第2个 3</b>、<b>每月最后 5</b>；用 <b>!2026-12-01</b> 排除某天。固定安排优先级最高，会和正事、三餐自动让位。</p>
-  <label>爱好池（空档从这里轮着挑，一行一个或用顿号分隔）
+  <label>爱好池（空档从这里轮着挑，一行一个或用顿号分隔；只影响怎么排，不当日记素材）
     <textarea name="hobbies" spellcheck="false">${escapeHtml(hobbiesText)}</textarea>
   </label>
 </section>
@@ -217,7 +217,7 @@ ${status.lastError ? `<div class="alert bad"><b>上次生成出错</b><br>${esca
   <div class="grid">
     <label class="check wide"><input type="checkbox" name="aiEnabled" id="aiEnabled"${cfg.ai.enabled ? ' checked' : ''}> 用模型把空档换成更具体的安排</label>
     <label>模型<select name="aiModel" id="aiModel">${options(models, cfg.ai.model)}</select></label>
-    <label>额外要求（可空）<textarea name="aiStyle" maxlength="300" placeholder="例如：晚上尽量别排新的事；周末留一点出门的时间。">${escapeHtml(cfg.ai.style)}</textarea></label>
+    <label>额外要求（可空；只影响怎么排，不写进日记）<textarea name="aiStyle" maxlength="300" placeholder="例如：晚上尽量别排新的事；周末留一点出门的时间。">${escapeHtml(cfg.ai.style)}</textarea></label>
   </div>
   <p class="hint">${aiHint}</p>
 </section>
@@ -235,11 +235,12 @@ ${status.lastError ? `<div class="alert bad"><b>上次生成出错</b><br>${esca
     <label class="wide">自定义文风说明（选「自定义」时必填，最多 500 字）
       <textarea name="journalCustom" id="journalCustom" maxlength="500" placeholder="例如：用短句，多写动作和声音，少用形容词；语气像深夜和自己说话。">${escapeHtml(cfg.journal.customStyle)}</textarea>
     </label>
-    <label class="wide">文风示例（可空，最多 800 字；只学句式和节奏，不抄内容）
-      <textarea name="journalSample" id="journalSample" maxlength="800" placeholder="贴一段你喜欢的日记或文字。">${escapeHtml(cfg.journal.styleSample)}</textarea>
+    <label class="wide">文风示例（可空，最多 800 字；只填格式骨架，不填具体事件）
+      <textarea name="journalSample" id="journalSample" maxlength="800" placeholder="只写格式，例如：X月X日，天气X /（正文）……">${escapeHtml(cfg.journal.styleSample)}</textarea>
     </label>
   </div>
-  <p class="hint">${journalTimeHint}。日记按人格分开保存在插件自己的 data 里，只有写它的那个人格能读；每轮最多注入一条标题索引，人格需要时自己调用 <code>schedule_diary</code> 读全文。</p>
+  <p class="hint">${journalTimeHint}。日记按人格分开保存在插件自己的 data 里，只有写它的那个人格能读；每轮最多注入一条标题索引，人格需要时自己调用 <code>schedule_diary</code> 读全文。<b>新写的日记先是草稿</b>，在日程页点「确认这篇」之后才成为正式条目，才进上下文、才能被读回。</p>
+  <p class="hint"><b>示例只用来学分句和节奏，别把事件写进去</b>：「煮了碗面」「翻了旧相册」这类词会被模型当成当天真的发生过的事写进日记。相对齐格式，写「X月X日，天气X /（正文）」就够了。</p>
   <p class="hint">生成时只把当天日程摘要、天气、穿搭发给所选模型，不读聊天原文，也不会自动写进宿主的核心记忆。多个人格时请先选写日记的人格；不选就只在只有一个角色时自动使用它。</p>
   ${journal.lastError ? `<div class="alert bad"><b>上次日记生成失败</b><br>${escapeHtml(journal.lastError)}</div>` : ''}
   ${journal.lastGeneratedAt ? `<p class="hint">上次生成：${escapeHtml(new Date(journal.lastGeneratedAt).toLocaleString('zh-CN'))}${journal.personaName ? ` · ${escapeHtml(journal.personaName)}` : ''}</p>` : ''}

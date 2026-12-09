@@ -25,7 +25,7 @@
 13. **异常日**：日历当天可一键切换「生病 / 请假 / 加班 / 休息半天 / 休息」。只替换当天的临时配置，不改长期作息：生病和休息停正事与运动，请假停正事，休息半天只保留上午正事、下午从 12:00 起休息，加班把下班延到 21:00 并顺延晚饭；旅行同步暂停。随时可撤销恢复常规排程，模型也可以通过 `schedule_exception` 工具操作。
 14. **周复盘**：日历页顶部展示本周完成率（含 pending 的口径和已处理口径）、完成/计划项、计划与完成时长、异常日数；下方有每日完成柱状、最常跳过项 Top 3、平均/最早/最晚入睡、旅行天数和运动完成次数，并对比上周完成率与完成项。
 15. **重复规则**：正事、运动和固定安排都支持 `每周`（默认）、`双周 @基准日期`、`每月第 1–5 个周几`、`每月最后`，可用 `!2026-12-01` 排除某天。固定安排第二列直接写，例如 `双周 1,3,5 @2026-11-16`；正事/运动在设置页有单独的重复规则输入框。
-16. **人格日记**：到点后由当天写日记的人格根据日程完成情况、天气和穿搭自动写一篇；支持自然记录、克制纪实、温柔陪伴、轻松俏皮、文学随笔、复盘反思六种文风，也可用自定义说明和示例。日记按人格隔离保存，只有写它的人格能通过 `schedule_diary` 读回；每轮只注入一条当天日记索引，不把全文塞进上下文。
+16. **人格日记**：到点后由当天写日记的人格根据日程完成情况、天气和穿搭自动写一篇；支持自然记录、克制纪实、温柔陪伴、轻松俏皮、文学随笔、复盘反思六种文风，也可用自定义说明和示例。**新写的日记先是草稿**，在日历页点「确认这篇」才成为正式条目；草稿不进人格上下文，`schedule_diary` 也读不到。日记按人格隔离保存，只有写它的人格能读回；每轮只为已确认的日记注入一条当天索引，不把全文塞进上下文。
 17. **网上冲浪排期（可选）**：装了「网上冲浪」和 `B 站` / `抖音` 子插件后，设置页会出现可勾选的平台。开启后，日程会在最晚的自由空档里排一条「刷 B 站 / 刷抖音」，到点由提醒和每轮上下文提示人格使用 `bilibili_browse`、`bilibili_watch`、`douyin_feed`、`douyin_view` 等已注册工具。日程不会自动打开网页、自动播放或代刷，也不读取平台账号。
 
 ## 默认值
@@ -107,10 +107,17 @@
 | `schedule_edit` | `action` add/update/remove/status 等 | 加、改、删、标完成/跳过 |
 | `schedule_exception` | `action` read/set/clear、`date`、`kind`、`note` | 异常日：生病/请假/加班/休息半天/休息，一键覆盖当天或撤销 |
 | `schedule_todo` | `action` list/add/schedule/done/remove 等 | 待办池 |
-| `schedule_diary` | `action` today/read/search/list、`date`、`query`、`limit` | 读取当前人格自己写的日记；按人格隔离 |
+| `schedule_diary` | `action` today/read/search/list、`date`、`query`、`limit` | 读取当前人格自己写的正式日记；按人格隔离，草稿不可读 |
 | `weather_now` | — | 当前天气 + 今天建议 |
 | `weather_forecast` | `days` 1–7 | 未来几天预报 |
 | `wardrobe_*` | 见衣柜 README | 内置子插件提供的今日/此刻/指定段/挑衣/换装/备选/锁定/反馈/打包/参考图/混搭工具 |
+
+## 0.8.4 新增
+
+- 日记默认值不再诱导照抄：示例只借句式和节奏，示例里的具体事件不许写进日记；自定义文风示例的说明和占位符改成「只填格式骨架」。
+- 日记只把标「完成」的日程当作发生过的事；未标记和跳过的项在提示里显式说明是计划，不是事实。素材不足时写短，完全没有素材就不凑。
+- 新增日记草稿态：生成后先落草稿，日历页显示「草稿」并给出「确认这篇」；草稿不进人格上下文，`schedule_diary` 读不到，确认后才转正式。
+- 设置页标注：爱好池和「额外要求」只影响排程，不作为日记素材。
 
 ## 0.8.3 新增
 
@@ -148,7 +155,7 @@
 - `POST /plugins/schedule/exception`：`{date, action:"set"|"clear", kind?: sick|leave|overtime|half|rest, note?}`
 - `POST /plugins/schedule/review`：`{date?}` → 本周与上周复盘对比
 - `POST /plugins/schedule/todos`：`{action:"list"|"add"|"remove"|"schedule"|"unschedule", id?, title?, minutes?, priority?, date?}`
-- `POST /plugins/schedule/journal`：`{action:"read"|"list"|"generate"|"edit"|"delete", date?, from?, days?, personaId?, force?, body?, title?, mood?, tags?}`
+- `POST /plugins/schedule/journal`：`{action:"read"|"list"|"generate"|"confirm"|"edit"|"delete", date?, from?, days?, personaId?, force?, body?, title?, mood?, tags?}`
 - `POST /plugins/schedule/reminder/snooze`：`{date, id, minutes?}`
 - `POST /plugins/schedule/holiday/import`：`{text}`（ICS 文本）
 - `POST /plugins/schedule/config/import`：`{bundle}`；`GET /plugins/schedule/config/export` 下载配置
@@ -165,7 +172,7 @@
 - `data/todos.json`：待办池，跨天保留；最多 100 条。
 - `data/ics.json`：只读订阅服务的随机令牌（不随配置导出）。
 - `data/reminders/YYYY-MM-DD.json`：当天提醒记录，用于去重和每日上限。
-- `data/journals/<人格目录>/YYYY-MM-DD.json`：人格日记，按人格隔离；不进入 `keepDays` 清理。
+- `data/journals/<人格目录>/YYYY-MM-DD.json`：人格日记，按人格隔离；`draft: true` 表示还没确认的草稿；不进入 `keepDays` 清理。
 - `data/travel.json`：AI 选过的目的地缓存。
 - `sub/weather/data/config.json`：天气配置。
 - 所有数据只在本机。只有开启 AI 润色时才发送「当天已有安排 + 空档 + 额外要求」；开启 AI 选旅行目的地时只发送日期、假期名称、地点池和旅行偏好。
@@ -180,7 +187,7 @@
 node --test plugins/schedule/test/*.test.ts
 ```
 
-覆盖生成算法、编辑落盘、停用/重载、AI 成功与失败回退、每轮上下文注入、主动提醒、节假日/调休、学生假期、可配置周末、周末近途、长假远途、指定目的地和旅行天数过滤。人格日记覆盖时间推算、JSON/纯文本解析、文风切换、人格隔离读取和编辑回写。天气用本地假接口覆盖解析、缓存、定位和降级。
+覆盖生成算法、编辑落盘、停用/重载、AI 成功与失败回退、每轮上下文注入、主动提醒、节假日/调休、学生假期、可配置周末、周末近途、长假远途、指定目的地和旅行天数过滤。人格日记覆盖时间推算、JSON/纯文本解析、文风切换、只写完成项与示例不外泄的提示约束、草稿与确认、人格隔离读取和编辑回写。天气用本地假接口覆盖解析、缓存、定位和降级。
 
 ## 卸载
 

@@ -92,6 +92,7 @@ export function calendarPage(data: CalendarData): string {
 .diaryhead span{font-size:12px;color:var(--muted)}
 .diary p{white-space:pre-wrap;line-height:1.75;margin:8px 0 0;font-size:14px}
 .diary .meta{font-size:12px;color:var(--muted);margin-top:6px}
+.diary .draftnote{font-size:12px;color:#8a5a3b;background:rgba(255,208,158,.35);border-radius:8px;padding:6px 9px;margin-top:8px}
 .diary .ops{display:flex;gap:6px;margin-top:8px}
 .diaryempty{color:var(--muted);font-size:13px;padding:6px 0}
 .diaryedit{display:flex;flex-direction:column;gap:8px;margin-top:8px}
@@ -310,7 +311,8 @@ function diaryEditor(entry){
 function diaryBlock(key){
   var entries=diaryEntries(key);
   var editable=key<=state.today;
-  var head='<div class="diaryhead"><h3>人格日记</h3><span>'+(entries.length?entries.length+' 篇 · 只有写它的人格能读':'还没有')+'</span></div>';
+  var drafts=entries.filter(function(entry){return entry.draft}).length;
+  var head='<div class="diaryhead"><h3>人格日记</h3><span>'+(entries.length?entries.length+' 篇'+(drafts?' · '+drafts+' 篇草稿未确认':'')+' · 只有写它的人格能读':'还没有')+'</span></div>';
   if(!entries.length){
     return '<section class="diary">'+head+'<div class="diaryempty">'+(editable?'这天还没有日记。让当前人格根据当天日程、天气和穿搭写一篇。':'未来日期不能写日记。')+'</div>'
       +(editable?'<div class="ops"><button type="button" class="small primary" data-diary="generate">让当前人格写一篇</button></div>':'')+'</section>';
@@ -319,10 +321,12 @@ function diaryBlock(key){
     var editing=state.diaryEditing&&state.diaryEditing.date===key&&state.diaryEditing.personaId===entry.personaId;
     var meta=[entry.personaName,entry.styleName,entry.mood?('心情 '+entry.mood):'',(entry.tags||[]).length?('#'+entry.tags.join(' #')):''].filter(Boolean).join(' · ');
     var ops='';
-    if(!editing)ops='<div class="ops"><button type="button" class="small" data-diary="generate" data-persona="'+esc(entry.personaId)+'">重写</button>'
+    if(!editing)ops='<div class="ops">'+(entry.draft?'<button type="button" class="small primary" data-diary="confirm" data-persona="'+esc(entry.personaId)+'">确认这篇</button>':'')
+      +'<button type="button" class="small" data-diary="generate" data-persona="'+esc(entry.personaId)+'">重写</button>'
       +'<button type="button" class="small" data-diary="edit" data-persona="'+esc(entry.personaId)+'">编辑</button>'
       +'<button type="button" class="small" data-diary="delete" data-persona="'+esc(entry.personaId)+'">删除</button></div>';
-    return '<div class="diary"><div class="diaryhead"><h3>'+esc(entry.title)+'</h3><span>'+esc(meta)+'</span></div>'
+    return '<div class="diary"><div class="diaryhead"><h3>'+esc(entry.title)+(entry.draft?' <span class="pill warn">草稿</span>':'')+'</h3><span>'+esc(meta)+'</span></div>'
+      +(entry.draft?'<div class="draftnote">还没确认：草稿不进人格的上下文，也不能被 schedule_diary 读到，确认后才算正式日记。</div>':'')
       +(editing?diaryEditor(entry):'<p>'+esc(entry.body)+'</p>')+ops+'</div>';
   }).join('');
   return '<section class="diary">'+head+cards+'</section>';
@@ -395,6 +399,9 @@ async function diaryAct(action,personaId){
       var existing=personaId?entries.filter(function(entry){return entry.personaId===personaId})[0]:entries[0];
       if(existing&&!confirm('重写 '+existing.personaName+' 的这篇日记？原文会被覆盖。'))return;
       await post('journal',{action:'generate',date:key,force:!!existing,personaId:personaId||undefined});
+      await load();
+    }else if(action==='confirm'){
+      await post('journal',{action:'confirm',date:key,personaId:personaId||undefined});
       await load();
     }else if(action==='edit'){
       state.diaryEditing={date:key,personaId:personaId};
