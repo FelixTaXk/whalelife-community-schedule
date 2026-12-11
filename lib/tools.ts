@@ -238,7 +238,7 @@ export function registerTools(ctx: Context, service: ScheduleService, weather: W
           return `这是你在 ${date} 写的日记。\n\n${journalSummary(entry)}`;
         }
         if (action === 'search') {
-          const entries = (await journal.search(String(args?.query ?? ''), personaId, limit)).filter((entry) => !isDraft(entry));
+          const entries = await journal.search(String(args?.query ?? ''), personaId, limit);
           if (!entries.length) return '没有找到包含这个关键词的日记。';
           return entries.map((entry) => `${entry.date}《${entry.title}》\n${entry.body.replace(/\s+/g, ' ').slice(0, 80)}${entry.body.length > 80 ? '…' : ''}`).join('\n\n');
         }

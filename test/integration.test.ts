@@ -87,7 +87,10 @@ test('插件加载：页面入口、自动补生成、编辑落盘、停用与�
   const settings = await request('/plugins/schedule/settings');
   assert.equal(settings.status, 200);
   const settingsHtml = await settings.text();
-  assert.match(settingsHtml, /v0\.8\.4/, '设置页版本号应从 plugin.yaml 读取');
+  const manifest = await readFile(resolve('plugins/schedule/plugin.yaml'), 'utf8');
+  const manifestVersion = /^version:\s*(\S+)/m.exec(manifest)?.[1] ?? '';
+  assert.ok(manifestVersion, 'plugin.yaml 里要能读到 version');
+  assert.match(settingsHtml, new RegExp(`v${manifestVersion.replace(/\./g, '\\.')}`), '设置页版本号应从 plugin.yaml 读取');
   assert.match(settingsHtml, /日程/);
   assert.match(settingsHtml, /人格日记/);
   assert.match(settingsHtml, /journalEnabled/);
@@ -363,6 +366,56 @@ test('人格日记：按日程和天气生成、按人格隔离、可编辑并�
   assert.equal(rewritten.ok, true);
   const lastPrompt = requests[requests.length - 1];
   assert.match(String(lastPrompt.messages[0].content), /只用短句，写具体动作。/);
+});
+
+test('日记搜索：近期一堆草稿不能把更早的正式日记挤出结果', async (t) => {
+  const { app, request } = await fixture(t);
+  await (await request('/plugins/schedule/config', {
+    action: 'save',
+    config: { enabled: true, journal: { enabled: true, persona: 'main', model: 'chat', at: '00:00', style: 'natural', useWardrobe: false } },
+  })).json();
+
+  const shift = (days: number) => {
+    const now = new Date();
+    now.setDate(now.getDate() + days);
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  };
+  app.llm.chat = async (input: any) => {
+    const system = String(input.messages.find((message: any) => message.role === 'system')?.content ?? '');
+    if (system.includes('日记')) {
+      return {
+        text: JSON.stringify({ title: '翻到旧相册', body: '晚上翻旧相册翻到很晚，照片里的夏天比记忆里亮一点。', mood: '发愣', tags: ['旧相册'] }),
+        toolCalls: [], usage: { prompt_tokens: 80, completion_tokens: 40 },
+      };
+    }
+    return { text: '{"tone":"轻快","note":"留一点空","fills":[]}', toolCalls: [], usage: { prompt_tokens: 20, completion_tokens: 4 } };
+  };
+
+  // 更早的那篇确认成正式条目，后面五天的同关键词日记全部留在草稿。
+  const confirmedDate = shift(-6);
+  for (let offset = 6; offset >= 1; offset -= 1) {
+    const added = await (await request('/plugins/schedule/journal', { action: 'generate', date: shift(-offset), force: true })).json();
+    assert.equal(added.ok, true, `${shift(-offset)} 生成失败：${added.error ?? ''}`);
+  }
+  const confirmed = await (await request('/plugins/schedule/journal', { action: 'confirm', date: confirmedDate, personaId: 'main' })).json();
+  assert.equal(confirmed.ok, true);
+
+  const search = async (limit?: number) => String((await app.tools.call(
+    'schedule_diary',
+    limit ? { action: 'search', query: '旧相册', limit } : { action: 'search', query: '旧相册' },
+    { permission: 'full', personaId: 'main' },
+  )).result);
+
+  const byDefault = await search();
+  assert.match(byDefault, new RegExp(confirmedDate), '默认搜索要能找到草稿之前那篇正式日记');
+  assert.doesNotMatch(byDefault, new RegExp(shift(-1)), '草稿本身不出现在搜索结果里');
+
+  const single = await search(1);
+  assert.match(single, new RegExp(confirmedDate), '只取一条时也该找到正式日记，而不是被草稿占位');
+
+  const listText = String((await app.tools.call('schedule_diary', { action: 'list', limit: 10 }, { permission: 'full', personaId: 'main' })).result);
+  assert.match(listText, new RegExp(confirmedDate));
+  assert.doesNotMatch(listText, new RegExp(shift(-1)), 'list 同样不列草稿');
 });
 
 test('网上冲浪排期：检测已注册工具、保存配置并生成对应日程项', async (t) => {

@@ -334,11 +334,16 @@ export class JournalService {
     return entries.length ? entries[entries.length - 1] : null;
   }
 
-  async search(query: string, personaId?: string, limit = 8): Promise<JournalEntry[]> {
+  /**
+   * 关键词搜索。草稿默认不参与：过滤必须发生在按条数截断之前，
+   * 否则近期一堆草稿会把更早的正式日记挤出结果，默认搜索直接返回空。
+   */
+  async search(query: string, personaId?: string, limit = 8, options: { includeDrafts?: boolean } = {}): Promise<JournalEntry[]> {
     const needle = text(query, 40).toLowerCase();
     if (!needle) return [];
     const entries = await this.allEntries(personaId);
     return entries
+      .filter((entry) => options.includeDrafts === true || !isDraft(entry))
       .filter((entry) => `${entry.title}\n${entry.body}\n${entry.tags.join(' ')}`.toLowerCase().includes(needle))
       .slice(-Math.min(20, Math.max(1, limit)))
       .reverse();

@@ -133,8 +133,7 @@ export function registerWeb(ctx: Context, service: ScheduleService, weather: Wea
     try {
       const today = dateKey(new Date());
       const plans = (await service.list(addDays(today, -30), 90))
-        .map((entry) => entry.plan)
-        .filter((plan) => Boolean(plan));
+        .flatMap((entry) => (entry.plan ? [entry.plan] : []));
       const body = buildIcs(plans, {
         leadMinutes: service.config.reminder.leadMinutes,
         host: 'schedule.whalelife',
